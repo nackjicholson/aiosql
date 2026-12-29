@@ -261,8 +261,17 @@ class QueryLoader:
                     for query_datum in self.load_query_data_from_file(
                         p, ns_parts, encoding=encoding
                     ):
+                        if query_datum.query_name in query_data_tree:
+                            raise SQLLoadException(
+                                "cannot override existing attribute with query: "
+                                f"{query_datum.query_name}"
+                            )
                         query_data_tree[query_datum.query_name] = query_datum
                 elif p.is_dir():
+                    if p.name in query_data_tree:
+                        raise SQLLoadException(
+                            f"cannot override existing attribute with child: {p.name}"
+                        )
                     query_data_tree[p.name] = _recurse_load_query_data_tree(
                         p, ns_parts + [p.name], ext=ext, encoding=encoding
                     )
