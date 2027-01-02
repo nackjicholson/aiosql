@@ -354,5 +354,5 @@ def test_query_name_colliding_with_subdir(tmp_path):
     sub = tmp_path / "sub"
     sub.mkdir()
     (sub / "b.sql").write_text("-- name: r(x)\nselect :x;\n")
-    with pytest.raises(SQLLoadException, match="cannot override"):
+    with pytest.raises(SQLLoadException, match="cannot override existing attribute with child: sub"):
         aiosql.from_path(tmp_path, "sqlite3")
