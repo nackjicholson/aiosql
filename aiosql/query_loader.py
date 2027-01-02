@@ -254,7 +254,7 @@ class QueryLoader:
 
         def _recurse_load_query_data_tree(path, ns_parts=[], ext=(".sql",), encoding=None):
             query_data_tree = {}
-            for p in path.iterdir():
+            for p in sorted(path.iterdir()):
                 if p.is_file():
                     if p.suffix not in ext:
                         continue
