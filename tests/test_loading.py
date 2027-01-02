@@ -332,3 +332,27 @@ def test_empty_query():
         pytest.fail("must raise an exception")
     except SQLParseException as e:
         assert "empty sql" in str(e)
+
+
+def test_duplicate_query_name_in_dir(tmp_path):
+    (tmp_path / "a.sql").write_text("-- name: q(x)\nselect :x;\n")
+    (tmp_path / "b.sql").write_text("-- name: q(x)\nselect :x, 'second';\n")
+    with pytest.raises(SQLLoadException, match="cannot override.*query: q"):
+        aiosql.from_path(tmp_path, "sqlite3")
+
+
+def test_duplicate_query_name_in_file_in_dir(tmp_path):
+    (tmp_path / "a.sql").write_text(
+        "-- name: q(x)\nselect :x;\n-- name: q(x)\nselect :x, 'second';\n"
+    )
+    with pytest.raises(SQLLoadException, match="cannot override.*query: q"):
+        aiosql.from_path(tmp_path, "sqlite3")
+
+
+def test_query_name_colliding_with_subdir(tmp_path):
+    (tmp_path / "a.sql").write_text("-- name: sub(x)\nselect :x;\n")
+    sub = tmp_path / "sub"
+    sub.mkdir()
+    (sub / "b.sql").write_text("-- name: r(x)\nselect :x;\n")
+    with pytest.raises(SQLLoadException, match="cannot override existing attribute with child: sub"):
+        aiosql.from_path(tmp_path, "sqlite3")
