@@ -1,3 +1,4 @@
+import sqlite3
 import sys
 import re
 import inspect
@@ -34,6 +35,25 @@ def sql(sql_file):
 
 def test_version():
     assert re.match(r"\d+\.\d+(\.?dev\d*)?$", aiosql.__version__)
+
+
+def test_name_marker_in_string_literal():
+    # "-- name:" inside a quoted string, or after code on a line, is not
+    # a query definition and must not split the query
+    conn = sqlite3.connect(":memory:")
+    queries = aiosql.from_str(
+        "-- name: literal()$\nSELECT '-- name: fake()';\n"
+        "-- name: multiline()$\nSELECT '\n-- name: fake()\n';\n"
+        "-- name: trailing()$\nSELECT 1; -- name: fake()\n"
+        "  -- name: indented()$\nSELECT 2;\n",
+        "sqlite3",
+    )
+    assert queries.available_queries == ["indented", "literal", "multiline", "trailing"]
+    assert queries.literal(conn) == "-- name: fake()"
+    assert queries.multiline(conn) == "\n-- name: fake()\n"
+    assert queries.trailing(conn) == 1
+    assert queries.indented(conn) == 2
+    conn.close()
 
 
 def test_frompath_queries_cls(sql_dir):

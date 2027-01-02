@@ -7,8 +7,8 @@ from collections.abc import Sequence
 from .utils import SQLParseException, SQLLoadException, VAR_REF, VAR_REF_DOT, log
 from .types import QueryDatum, QueryDataTree, SQLOperationType, DriverAdapterProtocol
 
-# identifies name definition comments
-_QUERY_DEF = re.compile(r"--\s*name\s*:\s*")
+# identifies name definition comments, at the start of a line (possibly indented)
+_QUERY_DEF = re.compile(r"(?m)^[ \t]*--\s*name\s*:\s*")
 
 # identifies record class definition comments
 _RECORD_DEF = re.compile(r"--\s*record_class\s*:\s*(\w+)\s*")
@@ -71,6 +71,28 @@ def _remove_ml_comments(code: str) -> str:
     # get tail
     ncode += code[current:]
     return ncode
+
+
+def _split_query_defs(code: str) -> list[str]:
+    """Split code on query name definitions.
+
+    A definition is a ``-- name:`` comment at the start of a line.
+    Occurrences inside quoted strings are not definitions and must not
+    split a query, e.g. ``SELECT '-- name: fake()';``.
+    """
+    quoted = [
+        m.span()
+        for m in _UNCOMMENT.finditer(code)
+        if m.groupdict()["squote"] or m.groupdict()["dquote"]
+    ]
+    chunks, current = [], 0
+    for m in _QUERY_DEF.finditer(code):
+        if any(start <= m.start() < end for start, end in quoted):
+            continue
+        chunks.append(code[current : m.start()])
+        current = m.end()
+    chunks.append(code[current:])
+    return chunks
 
 
 def _preprocess_object_attributes(attribute, sql):
@@ -187,13 +209,21 @@ class QueryLoader:
 
     def _get_sql_doc(self, lines: Sequence[str]) -> tuple[str, str]:
         """Separate SQL-comment documentation and SQL code."""
-        doc, sql = "", ""
+        # a "--" line inside a multiline quoted string is string content,
+        # not documentation, e.g. SELECT '\n-- name: fake()\n'
+        quoted = [
+            m.span()
+            for m in _UNCOMMENT.finditer("\n".join(lines))
+            if m.groupdict()["squote"] or m.groupdict()["dquote"]
+        ]
+        doc, sql, offset = "", "", 0
         for line in lines:
             doc_match = _SQL_COMMENT.match(line)
-            if doc_match:
+            if doc_match and not any(start <= offset < end for start, end in quoted):
                 doc += doc_match.group(1) + "\n"
             else:
                 sql += line + "\n"
+            offset += len(line) + 1
 
         return sql.strip(), doc.rstrip()
 
@@ -229,7 +259,7 @@ class QueryLoader:
     ) -> list[QueryDatum]:
         """Load queries from a string."""
         usql = _remove_ml_comments(sql)
-        qdefs = _QUERY_DEF.split(usql)
+        qdefs = _split_query_defs(usql)
         # FIXME lineno is from the uncommented file
         lineno = 1 + qdefs[0].count("\n")
         data = []
